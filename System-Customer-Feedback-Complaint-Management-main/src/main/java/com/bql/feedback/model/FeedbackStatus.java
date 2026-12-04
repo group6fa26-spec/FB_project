@@ -14,12 +14,13 @@ public enum FeedbackStatus {
     public boolean canMoveTo(FeedbackStatus t) {
         return switch (this) {
             case NEW -> t == ASSIGNED || t == WAITING_INFO || t == REJECTED || t == MERGED;
-            case ASSIGNED -> t == IN_PROGRESS || t == WAITING_INFO;
-            case IN_PROGRESS -> t == WAITING_INFO || t == PENDING_APPROVAL || t == RESOLVED;
-            case WAITING_INFO -> t == NEW || t == ASSIGNED || t == IN_PROGRESS || t == REJECTED;
-            case PENDING_APPROVAL -> t == RESOLVED || t == IN_PROGRESS;
+            case ASSIGNED -> t == IN_PROGRESS || t == WAITING_INFO || t == MERGED;
+            case IN_PROGRESS -> t == WAITING_INFO || t == PENDING_APPROVAL || t == RESOLVED || t == MERGED;
+            case WAITING_INFO -> t == NEW || t == ASSIGNED || t == IN_PROGRESS || t == REJECTED || t == MERGED;
+            case PENDING_APPROVAL -> t == RESOLVED || t == IN_PROGRESS || t == MERGED;
             case RESOLVED -> t == CLOSED || t == REOPENED;
-            case REOPENED -> t == ASSIGNED || t == IN_PROGRESS;
+            case CLOSED -> t == REOPENED;
+            case REOPENED -> t == ASSIGNED || t == IN_PROGRESS || t == WAITING_INFO || t == REJECTED || t == MERGED;
             default -> false;
         };
     }

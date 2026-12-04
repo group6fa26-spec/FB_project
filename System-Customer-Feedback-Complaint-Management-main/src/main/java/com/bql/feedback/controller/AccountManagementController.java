@@ -17,6 +17,7 @@ import com.bql.feedback.model.UserAccount;
 import com.bql.feedback.repository.CustomerRepository;
 import com.bql.feedback.repository.StaffRepository;
 import com.bql.feedback.repository.UserAccountRepository;
+import com.bql.feedback.security.LoginAttemptService;
 import com.bql.feedback.security.SecurityUtils;
 import com.bql.feedback.service.AccountManagementService;
 import com.bql.feedback.service.CustomerService;
@@ -42,6 +43,9 @@ public class AccountManagementController {
     private final CustomerRepository customerRepository;
     private final UserAccountRepository userAccountRepository;
     private final StaffRepository staffRepository;
+
+    @Autowired(required = false)
+    private LoginAttemptService loginAttemptService;
 
     public AccountManagementController(AccountManagementService accountManagementService) {
         this(accountManagementService, null, null, null, null);
@@ -214,7 +218,11 @@ public class AccountManagementController {
                     } else if (acc.getAccountStatus() == AccountStatus.DISABLED || acc.getAccountStatus() == AccountStatus.APPROVED) {
                         acc.setActive(true);
                         acc.setAccountStatus(AccountStatus.APPROVED);
+                        acc.setLockedByFailedLogin(false);
                         userAccountRepository.save(acc);
+                        if (loginAttemptService != null) {
+                            loginAttemptService.recordSuccess(acc.getUsername());
+                        }
                     }
                 });
             }

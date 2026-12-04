@@ -1,12 +1,24 @@
 // WIDGET: Bảng danh sách phiếu — 3 biến thể cột cho từng vai trò (customer / staff / manager).
 import { useNavigate } from 'react-router-dom';
-import { Table } from 'antd';
+import { Space, Table, Tag } from 'antd';
 import { fmt } from '@shared/lib.js';
 import { EmptyState } from '@shared/ui.jsx';
 import { CodeLink, EscalatedTag, PriorityTag, StatusTag, TYPE_LABEL, locationText } from '@entities/ticket.jsx';
 
 const titleCell = (c, extra) => (
   <><div style={{ fontWeight: 600 }}>{c.title}</div><div className="mu">{locationText(c.location)}{extra ? ` · ${extra}` : ''}</div></>
+);
+
+const FINAL_STATUSES = ['Closed', 'Rejected', 'Merged'];
+
+const statusWithDuplicateTags = (c) => (
+  <Space wrap size={[4, 4]}>
+    <StatusTag status={c.status} />
+    {c.suspectedDuplicateIds?.length > 0 && !FINAL_STATUSES.includes(c.status) && (
+      <Tag color="orange">Nghi trùng</Tag>
+    )}
+    {c.duplicateCount > 0 && <Tag color="cyan">Gộp {c.duplicateCount}</Tag>}
+  </Space>
 );
 
 // Mỗi variant = (đường dẫn chi tiết, cột)
@@ -28,7 +40,7 @@ const VARIANTS = {
       { title: 'Tiêu đề', render: (_, c) => titleCell(c, c.service) },
       { title: 'Người gửi', responsive: ['md'], dataIndex: 'customer_name' },
       { title: 'Ưu tiên', render: (_, c) => <><PriorityTag priority={c.priority} />{c.escalated ? <> <EscalatedTag /></> : null}</> },
-      { title: 'Trạng thái', render: (_, c) => <StatusTag status={c.status} /> },
+      { title: 'Trạng thái', render: (_, c) => statusWithDuplicateTags(c) },
       { title: 'Cập nhật', responsive: ['lg'], render: (_, c) => fmt(c.updated_at) },
     ],
   },
@@ -39,7 +51,7 @@ const VARIANTS = {
       { title: 'Tiêu đề', render: (_, c) => titleCell(c, TYPE_LABEL[c.type]) },
       { title: 'Người gửi', responsive: ['md'], dataIndex: 'customer_name' },
       { title: 'Ưu tiên', render: (_, c) => <PriorityTag priority={c.priority} /> },
-      { title: 'Trạng thái', render: (_, c) => <StatusTag status={c.status} /> },
+      { title: 'Trạng thái', render: (_, c) => statusWithDuplicateTags(c) },
       { title: 'Cập nhật', responsive: ['lg'], render: (_, c) => fmt(c.updated_at) },
     ],
   },

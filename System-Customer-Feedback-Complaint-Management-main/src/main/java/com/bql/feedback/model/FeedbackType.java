@@ -6,6 +6,6 @@ public enum FeedbackType {
     private final String label;
     FeedbackType(String label) { this.label = label; }
     public String getLabel() { return label; }
-    /** Góp ý / khen ngợi có luồng đóng đơn giản hơn khiếu nại (Business Rule 6). */
-    public boolean isSimpleFlow() { return this == SUGGESTION || this == PRAISE; }
+    /** Khen ngợi có luồng đóng đơn giản hơn khiếu nại / góp ý (Business Rule 6). */
+    public boolean isSimpleFlow() { return this == PRAISE; }
 }

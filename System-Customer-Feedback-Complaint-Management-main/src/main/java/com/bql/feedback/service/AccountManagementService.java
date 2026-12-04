@@ -16,7 +16,9 @@ import com.bql.feedback.model.UserAccount;
 import com.bql.feedback.repository.CustomerRepository;
 import com.bql.feedback.repository.StaffRepository;
 import com.bql.feedback.repository.UserAccountRepository;
+import com.bql.feedback.security.LoginAttemptService;
 import com.bql.feedback.util.ContactValidationUtil;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +49,9 @@ public class AccountManagementService {
     private final StaffRepository staffRepository;
     private final CustomerRepository customerRepository;
     private final PasswordEncoder passwordEncoder;
+
+    @Autowired(required = false)
+    private LoginAttemptService loginAttemptService;
 
     public AccountManagementService(
             UserAccountRepository userAccountRepository,
@@ -312,7 +317,11 @@ public class AccountManagementService {
 
         account.setActive(true);
         account.setAccountStatus(AccountStatus.APPROVED);
+        account.setLockedByFailedLogin(false);
         UserAccount savedAccount = userAccountRepository.save(account);
+        if (loginAttemptService != null) {
+            loginAttemptService.recordSuccess(savedAccount.getUsername());
+        }
 
         Staff staff = null;
         Customer customer = null;

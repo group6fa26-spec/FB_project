@@ -79,7 +79,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
         res.setCharacterEncoding(StandardCharsets.UTF_8.name());
         res.setContentType("application/json;charset=UTF-8");
         res.getWriter().write("{\"timestamp\":\"" + Instant.now() + "\",\"status\":429,"
-                + "\"error\":\"Too Many Requests\",\"message\":\"Bạn thao tác quá nhanh. Vui lòng thử lại sau.\"}");
+                + "\"error\":\"Too Many Requests\",\"message\":\"Bạn thao tác quá nhanh. Vui lòng thử lại sau.\","
+                + "\"retryAfterSeconds\":" + retryAfter + "}");
     }
 
     private Bucket newBucket(int perMinute) {

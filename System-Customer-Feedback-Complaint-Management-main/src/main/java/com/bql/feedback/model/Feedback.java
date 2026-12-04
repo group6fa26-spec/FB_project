@@ -216,9 +216,20 @@ public class Feedback {
             resolvedAt = at;
         }
         if (to == FeedbackStatus.REOPENED) {
-            if (reopenCount >= MAX_REOPEN) throw new BusinessException("Reopen quá " + MAX_REOPEN + " lần, cần Manager xử lý");
+            if (reopenCount >= MAX_REOPEN) {
+                throw new BusinessException("Phiếu đã đạt giới hạn mở lại tối đa " + MAX_REOPEN + " lần, đã được chuyển lên Quản lý xử lý");
+            }
             reopenCount++;
             resolvedAt = null;
+            closedAt = null;
+            approvedAt = null;
+            approvedByManagerId = null;
+            resolutionSummary = null;
+            assignedStaffId = null;
+            if (priority != null) {
+                responseDueAt = at.plusMinutes(priority.getResponseMinutes());
+                resolveDueAt = at.plusMinutes(priority.getResolveMinutes());
+            }
         }
         if (to == FeedbackStatus.CLOSED) closedAt = at;
         this.status = to;
@@ -231,12 +242,60 @@ public class Feedback {
                 && resolutionSummary != null && !resolutionSummary.isBlank();
     }
 
-    /** Phát hiện trùng: cùng danh mục + cùng vị trí + gần nhau về thời gian + phiếu gốc còn mở. */
+    /** Phát hiện trùng: cùng chủ đề (danh mục/dịch vụ/tiêu đề) + cùng khu vực vị trí + gần nhau về thời gian + phiếu gốc còn mở. */
     public boolean isPossibleDuplicateOf(Feedback o, Duration window) {
-        return o != this && categoryId != null && categoryId.equals(o.categoryId)
-                && location != null && location.equalsIgnoreCase(o.location)
-                && !o.status.isFinal()
-                && Duration.between(o.createdAt, createdAt).abs().compareTo(window) <= 0;
+        if (o == null || o == this || (id != null && id.equals(o.id))) {
+            return false;
+        }
+        if (status != null && status.isFinal()) {
+            return false;
+        }
+        if (o.status == null || o.status.isFinal()) {
+            return false;
+        }
+        if (createdAt == null || o.createdAt == null
+                || Duration.between(o.createdAt, createdAt).abs().compareTo(window) > 0) {
+            return false;
+        }
+
+        boolean sameCategory = categoryId != null && categoryId.equals(o.categoryId);
+        boolean sameService = sameNonBlankIgnoreCase(serviceName, o.serviceName);
+        boolean sameTitle = sameNonBlankIgnoreCase(title, o.title);
+        boolean sameLocation = isSameLocationArea(location, o.location);
+
+        if (sameCategory && sameLocation) {
+            return true;
+        }
+        if ((categoryId == null || o.categoryId == null) && sameService && sameLocation) {
+            return true;
+        }
+        return sameTitle && (sameLocation || sameCategory || sameService);
+    }
+
+    private static boolean sameNonBlankIgnoreCase(String a, String b) {
+        if (a == null || b == null) return false;
+        String na = a.trim().replaceAll("\\s+", " ");
+        String nb = b.trim().replaceAll("\\s+", " ");
+        return !na.isEmpty() && na.equalsIgnoreCase(nb);
+    }
+
+    private static boolean isSameLocationArea(String locA, String locB) {
+        String a = normalizeLocationArea(locA);
+        String b = normalizeLocationArea(locB);
+        return a != null && a.equals(b);
+    }
+
+    private static String normalizeLocationArea(String location) {
+        if (location == null || location.isBlank()) return null;
+        String trimmed = location.trim().replaceAll("\\s+", " ");
+        // Loại bỏ ghi chú trong ngoặc ở cuối chuỗi nếu có (vd: "Tòa 1 · Tầng 3 (cạnh thang máy)")
+        String withoutNote = trimmed.replaceFirst("\\s*\\([^()]*\\)\\s*$", "").trim();
+        String base = withoutNote.isEmpty() ? trimmed : withoutNote;
+        String[] parts = base.split("\\s*·\\s*");
+        if (parts.length >= 2) {
+            return (parts[0].trim() + " · " + parts[1].trim()).toLowerCase(java.util.Locale.ROOT);
+        }
+        return base.toLowerCase(java.util.Locale.ROOT);
     }
 
     public void markDuplicateOf(Feedback original, LocalDateTime at) {

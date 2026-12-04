@@ -19,8 +19,8 @@ export const TYPE_LABEL = {
   praise: 'Khen ngợi',
   staff_feedback: 'Phản hồi về tiến độ / thái độ nhân viên',
 };
-// BR-09: góp ý/khen ngợi đi luồng đóng đơn giản (không điều tra, không duyệt)
-export const SIMPLE_TYPES = ['suggestion', 'praise', 'staff_feedback'];
+// BR-09: khen ngợi đi luồng đóng đơn giản (không điều tra, không duyệt)
+export const SIMPLE_TYPES = ['praise', 'staff_feedback'];
 
 // Dịch vụ liên quan (bối cảnh chung cư)
 export const SERVICES = ['Vệ sinh', 'Điện nước', 'Thang máy', 'Gửi xe', 'Tiếng ồn', 'An ninh', 'Phí dịch vụ', 'Khác'];
@@ -276,13 +276,35 @@ export const AttachmentList = ({ items, showScan = false }) => items?.length ? (
 ) : null;
 
 // Thanh tiến trình tổng quan cho cư dân theo dõi
-const STEP_OF = { New: 0, Assigned: 1, InProgress: 2, PendingApproval: 2, Reopened: 2, Resolved: 3, Closed: 4 };
+const STEP_OF = { New: 0, Reopened: 0, Assigned: 1, InProgress: 2, PendingApproval: 2, Resolved: 3, Closed: 4 };
 export const TicketSteps = ({ status, simple }) => {
+  if (status === 'Merged') {
+    return (
+      <Steps
+        size="small"
+        current={1}
+        items={[{ title: 'Đã tiếp nhận' }, { title: 'Đã gộp vào phiếu gốc' }]}
+        status="finish"
+        responsive
+      />
+    );
+  }
+  if (status === 'Rejected') {
+    return (
+      <Steps
+        size="small"
+        current={1}
+        items={[{ title: 'Đã tiếp nhận' }, { title: 'Đã từ chối' }]}
+        status="error"
+        responsive
+      />
+    );
+  }
   const items = simple
-    ? [{ title: 'Đã tiếp nhận' }, { title: 'Đã giải quyết' }, { title: 'Đã đóng' }]
-    : [{ title: 'Tiếp nhận' }, { title: 'Phân công' }, { title: status === 'PendingApproval' ? 'Chờ duyệt' : status === 'Reopened' ? 'Mở lại' : 'Đang xử lý' }, { title: 'Giải quyết' }, { title: 'Đã đóng' }];
+    ? [{ title: status === 'Reopened' ? 'Mở lại' : 'Đã tiếp nhận' }, { title: 'Đã giải quyết' }, { title: 'Đã đóng' }]
+    : [{ title: status === 'Reopened' ? 'Mở lại' : 'Tiếp nhận' }, { title: 'Phân công' }, { title: status === 'PendingApproval' ? 'Chờ duyệt' : 'Đang xử lý' }, { title: 'Giải quyết' }, { title: 'Đã đóng' }];
   let current = STEP_OF[status] ?? 0;
-  if (simple) current = { New: 0, Resolved: 1, Closed: 2 }[status] ?? 0;
+  if (simple) current = { New: 0, Reopened: 0, Resolved: 1, Closed: 2 }[status] ?? 0;
   return <Steps size="small" current={current} items={items} status={status === 'Reopened' ? 'error' : 'process'} responsive />;
 };
 
@@ -300,7 +322,12 @@ export const StatusTimeline = ({ history }) => (
   <Timeline items={history.map((h, i) => ({
     color: i === history.length - 1 ? 'blue' : 'green',
     dot: i === history.length - 1 ? <ClockCircleOutlined /> : <CheckCircleFilled />,
-    children: <><b>{viStatus(h.to)}</b> <Text type="secondary">· {fmt(h.at)}</Text></>,
+    children: (
+      <>
+        <b>{viStatus(h.to)}</b> <Text type="secondary">· {fmt(h.at)}</Text>
+        {h.note ? <div><Text type="secondary" style={{ fontSize: 12.5 }}>{h.note}</Text></div> : null}
+      </>
+    ),
   }))} />
 );
 

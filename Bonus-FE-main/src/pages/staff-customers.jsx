@@ -1,6 +1,6 @@
 // Trang Quản lý hồ sơ cư dân cho CSKH / Quản lý (GET/PUT /api/customers).
 import { useState } from 'react';
-import { Button, Card, Input, Modal, Progress, Space, Table, Tag } from 'antd';
+import { Button, Card, Input, Modal, Space, Table, Tag } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import { useRequest } from '@shared/lib.js';
 import { EmptyState, ErrorState, Page, PageBar } from '@shared/ui.jsx';
@@ -39,7 +39,6 @@ export function StaffCustomersPage() {
                   </Space>
                 ),
               },
-              { title: 'Tin cậy', responsive: ['md'], width: 150, render: (_, c) => <Progress percent={c.ratingTrustScore ?? 100} size="small" /> },
               { title: '', width: 110, render: (_, c) => <Button size="small" onClick={() => setSelectedId(c.id)}>Chi tiết / Sửa</Button> },
             ]} />
         )}

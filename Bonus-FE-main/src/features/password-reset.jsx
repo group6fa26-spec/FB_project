@@ -17,7 +17,7 @@ export function ForgotPasswordForm() {
   const [sentMessage, setSentMessage] = useState(null);
   const [submit, loading] = useAction(async ({ email }) => {
     const res = await requestReset(email.trim());
-    setSentMessage(res?.message || 'Nếu email đã đăng ký, chúng tôi đã gửi mật khẩu tạm thời qua email.');
+    setSentMessage(res?.message || 'Nếu email đã đăng ký, chúng tôi đã gửi mật khẩu mới qua email.');
   }, { form });
 
   if (sentMessage) {
@@ -30,7 +30,7 @@ export function ForgotPasswordForm() {
           { validator: (_, v) => (!v || isEmail(v.trim()) ? Promise.resolve() : Promise.reject(new Error('Email không hợp lệ.'))) }]}>
         <Input prefix={<MailOutlined />} placeholder="ten@gmail.com" autoComplete="email" />
       </Form.Item>
-      <Button type="primary" htmlType="submit" block loading={loading} className="btn-accent">Gửi mật khẩu tạm qua email</Button>
+      <Button type="primary" htmlType="submit" block loading={loading} className="btn-accent">Gửi mật khẩu mới qua email</Button>
     </Form>
   );
 }

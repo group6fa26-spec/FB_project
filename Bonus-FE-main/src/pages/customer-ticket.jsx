@@ -1,10 +1,10 @@
 // SC-10 + SC-11 Chi tiết phiếu, đánh giá, mở lại, bổ sung tệp đính kèm.
 import { Link, useParams } from 'react-router-dom';
-import { Button, Card, Descriptions, Result, Space, Tag } from 'antd';
+import { Alert, Button, Card, Descriptions, Result, Space, Tag } from 'antd';
 import { fmt, useRequest } from '@shared/lib.js';
 import { ApiError } from '@shared/api.js';
 import { EmptyState, ErrorState, Loading, Page, PageBar } from '@shared/ui.jsx';
-import { AttachmentList, PriorityTag, ReplyBlock, SIMPLE_TYPES, StatusTag, StatusTimeline, TYPE_LABEL, TicketSteps, getTicket, locationText } from '@entities/ticket.jsx';
+import { AttachmentList, MAX_REOPEN, PriorityTag, ReplyBlock, SIMPLE_TYPES, StatusTag, StatusTimeline, TYPE_LABEL, TicketSteps, getTicket, locationText } from '@entities/ticket.jsx';
 import { listCategories } from '@entities/category.js';
 import { RateForm, RatingView } from '@features/rate-ticket.jsx';
 import { ReopenForm } from '@features/reopen-ticket.jsx';
@@ -35,6 +35,30 @@ export function CustomerTicketPage() {
       <div className="stack">
         <Card className="lift">
           <TicketSteps status={c.status} simple={SIMPLE_TYPES.includes(c.type)} />
+          {c.status === 'Reopened' && (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginTop: 16 }}
+              message={c.escalated
+                ? `Phiếu đã mở lại lần ${c.reopenCount}/${MAX_REOPEN} và tự động chuyển lên Quản lý cấp trên`
+                : `Phiếu đã được mở lại (lần ${c.reopenCount}/${MAX_REOPEN})`}
+              description={c.escalated
+                ? 'Phiếu đang được Quản lý cấp trên trực tiếp tiếp nhận và xử lý lại từ đầu.'
+                : 'Ban quản lý sẽ tiếp nhận và xử lý lại phiếu này từ đầu như một yêu cầu mới.'}
+            />
+          )}
+          {c.status === 'Merged' && (
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginTop: 16 }}
+              message="Phiếu đã được gộp vào phiếu gốc"
+              description={c.duplicateOfId
+                ? `Ban quản lý đã gộp phiếu này vào phiếu gốc #${c.duplicateOfId} để xử lý tập trung. Mọi phản hồi và cập nhật xử lý từ Ban quản lý sẽ được gửi thông báo trực tiếp tại đây.`
+                : 'Ban quản lý đã gộp phiếu này vào phiếu gốc để xử lý tập trung. Mọi phản hồi và cập nhật xử lý từ Ban quản lý sẽ được gửi thông báo trực tiếp tại đây.'}
+            />
+          )}
           <Descriptions style={{ marginTop: 24 }} size="small" column={{ xs: 1, sm: 2 }} items={[
             { key: 'c', label: 'Mã', children: <b>{c.tracking_code}</b> },
             { key: 't', label: 'Loại', children: TYPE_LABEL[c.type] || c.type },
@@ -48,6 +72,8 @@ export function CustomerTicketPage() {
                   <StatusTag status={c.status} />
                   {c.afterHours && <Tag color="purple">Ngoài giờ</Tag>}
                   {c.requiresManagerApproval && <Tag color="orange">Cần Quản lý duyệt</Tag>}
+                  {c.reopenCount > 0 && <Tag color="red">Mở lại {c.reopenCount}/{MAX_REOPEN}</Tag>}
+                  {c.escalated && <Tag color="magenta">Đã chuyển lên Quản lý</Tag>}
                   {c.duplicateOfId && <Tag>Trùng phiếu #{c.duplicateOfId}</Tag>}
                 </Space>
               ),
@@ -77,6 +103,14 @@ export function CustomerTicketPage() {
         {c.rating && <Card title="Đánh giá của bạn" className="lift"><RatingView rating={c.rating} /></Card>}
         {c.can_rate && <Card title="Bạn có hài lòng với kết quả?" className="lift"><RateForm ticket={c} onDone={reload} /></Card>}
         {c.can_reopen && <Card className="lift"><ReopenForm ticket={c} onDone={reload} /></Card>}
+        {!c.can_reopen && (c.status === 'Resolved' || c.status === 'Closed') && (c.reopenCount ?? 0) >= MAX_REOPEN && (
+          <Alert
+            type="info"
+            showIcon
+            message={`Phiếu đã đạt giới hạn mở lại tối đa (${MAX_REOPEN}/${MAX_REOPEN} lần)`}
+            description="Nếu vấn đề vẫn chưa được giải quyết, vui lòng liên hệ trực tiếp Quản lý Ban quản lý để được hỗ trợ."
+          />
+        )}
       </div>
     </Page>
   );

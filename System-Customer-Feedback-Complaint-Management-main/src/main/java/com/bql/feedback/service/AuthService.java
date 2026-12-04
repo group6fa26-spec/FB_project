@@ -13,7 +13,9 @@ import com.bql.feedback.dto.LoginResponseDto;
 import com.bql.feedback.dto.RegisterRequestDto;
 import com.bql.feedback.dto.RentalContractResponseDto;
 import com.bql.feedback.exception.BusinessException;
+import com.bql.feedback.exception.ForbiddenException;
 import com.bql.feedback.exception.NotFoundException;
+import com.bql.feedback.exception.TooManyRequestsException;
 import com.bql.feedback.exception.UnauthorizedException;
 import com.bql.feedback.model.AccountStatus;
 import com.bql.feedback.model.Customer;
@@ -63,7 +65,10 @@ public class AuthService {
         this.loginAttemptService = loginAttemptService;
     }
 
-    @Transactional
+    private static final String PERMANENTLY_LOCKED_MESSAGE =
+            "Tài khoản đã bị khóa do đăng nhập sai quá nhiều lần. Vui lòng xuống Ban quản lý (BQL) để được mở lại tài khoản.";
+
+    @Transactional(noRollbackFor = {ForbiddenException.class, UnauthorizedException.class, TooManyRequestsException.class})
     public LoginResponseDto login(LoginRequestDto request) {
         if (request == null) {
             throw new BusinessException("Dữ liệu đăng nhập không được rỗng");
@@ -76,14 +81,41 @@ public class AuthService {
         }
 
         String username = request.username().trim();
+        UserAccount account = userAccountRepository.findByUsername(username).orElse(null);
+
+        if (account != null && !account.isDeleted() && account.isLockedByFailedLogin()) {
+            throw new ForbiddenException(PERMANENTLY_LOCKED_MESSAGE);
+        }
+
         loginAttemptService.checkAllowed(username);
 
-        UserAccount account = userAccountRepository.findByUsername(username).orElse(null);
         if (account == null
                 || account.getPassword() == null
                 || !passwordEncoder.matches(request.password(), account.getPassword())) {
-            loginAttemptService.recordFailure(username);
-            throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
+            LoginAttemptService.FailureOutcome outcome = loginAttemptService.recordFailure(username);
+
+            if (outcome.permanentlyLocked()) {
+                if (account != null && !account.isDeleted() && account.getRole() != Role.CS_MANAGER) {
+                    lockAccountPermanently(account);
+                }
+                throw new ForbiddenException(PERMANENTLY_LOCKED_MESSAGE);
+            }
+
+            if (outcome.temporarilyLocked()) {
+                throw new TooManyRequestsException(
+                        "Tài khoản tạm bị khóa " + loginAttemptService.getLockDurationLabel()
+                                + " do đăng nhập sai " + outcome.maxAttempts()
+                                + " lần liên tiếp. Vui lòng thử lại sau.",
+                        outcome.retryAfterSeconds()
+                );
+            }
+
+            String warning = outcome.lockoutCount() >= 1
+                    ? INVALID_CREDENTIALS_MESSAGE + ". Còn " + outcome.remainingAttempts()
+                            + " lần thử trước khi tài khoản bị khóa và phải xuống Ban quản lý để mở lại."
+                    : INVALID_CREDENTIALS_MESSAGE + ". Còn " + outcome.remainingAttempts()
+                            + " lần thử trước khi tài khoản bị tạm khóa " + loginAttemptService.getLockDurationLabel() + ".";
+            throw new UnauthorizedException(warning);
         }
 
         if (account.getAccountStatus() == AccountStatus.PENDING) {
@@ -280,6 +312,26 @@ public class AuthService {
         account.setPassword(passwordEncoder.encode(request.newPassword()));
         account.setMustChangePassword(false);
         userAccountRepository.save(account);
+    }
+
+    private void lockAccountPermanently(UserAccount account) {
+        account.setActive(false);
+        account.setAccountStatus(AccountStatus.DISABLED);
+        account.setLockedByFailedLogin(true);
+        userAccountRepository.save(account);
+
+        if (account.getRole() == Role.CUSTOMER && account.getCustomerId() != null) {
+            customerRepository.findById(account.getCustomerId()).ifPresent(customer -> {
+                customer.setBlocked(true);
+                customerRepository.save(customer);
+            });
+        } else if ((account.getRole() == Role.CS_STAFF || account.getRole() == Role.DEPT_STAFF)
+                && account.getStaffId() != null) {
+            staffRepository.findById(account.getStaffId()).ifPresent(staff -> {
+                staff.setActive(false);
+                staffRepository.save(staff);
+            });
+        }
     }
 
     private List<RentalContractResponseDto> getRentalContractDtos(Long customerId) {

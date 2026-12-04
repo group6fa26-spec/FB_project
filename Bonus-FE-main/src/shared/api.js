@@ -6,12 +6,13 @@ import {  API_BASE_URL } from './config.js';
 
 // Lỗi chuẩn hoá từ API: 400, 401, 403, 404, 409, 429
 export class ApiError extends Error {
-  constructor(status, message, { code = null, fields = null } = {}) {
+  constructor(status, message, { code = null, fields = null, retryAfterSeconds = null } = {}) {
     super(message || `Lỗi ${status}`);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;     // ví dụ 'LOCKED'
     this.fields = fields; // { tenTruong: 'thông báo' } cho lỗi 400
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -51,7 +52,18 @@ export async function api(path, { method = 'GET', body, form, auth = true } = {}
       throw new ApiError(0, 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
     }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(res.status, data.message || defaultMessage(res.status), { code: data.code, fields: data.fields });
+    if (!res.ok) {
+      const headerRetry = Number(res.headers.get('Retry-After'));
+      const bodyRetry = Number(data.retryAfterSeconds);
+      const retryAfterSeconds = Number.isFinite(bodyRetry) && bodyRetry > 0
+        ? bodyRetry
+        : (Number.isFinite(headerRetry) && headerRetry > 0 ? headerRetry : null);
+      throw new ApiError(res.status, data.message || defaultMessage(res.status), {
+        code: data.code,
+        fields: data.fields,
+        retryAfterSeconds,
+      });
+    }
     return data;
   } catch (e) {
     if (e instanceof ApiError && e.status === 401 && auth) hooks.onUnauthorized(e);

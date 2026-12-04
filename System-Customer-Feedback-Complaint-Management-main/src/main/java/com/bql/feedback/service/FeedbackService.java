@@ -45,6 +45,8 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -134,9 +136,22 @@ public class FeedbackService {
 
     // 1. Lấy toàn bộ danh sách phiếu (chưa xóa mềm)
     public List<FeedbackResponseDto> getAllFeedbacks() {
-        return feedbackRepository.findByDeletedAtIsNull()
-                .stream()
-                .map(f -> toDto(f, List.of()))
+        List<Feedback> all = feedbackRepository.findByDeletedAtIsNull();
+        Duration window = Duration.ofHours(duplicateWindowHours);
+        List<Feedback> openFeedbacks = all.stream()
+                .filter(f -> f.getStatus() != null && !f.getStatus().isFinal())
+                .sorted(Comparator.comparing(Feedback::getCreatedAt, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+        return all.stream()
+                .map(f -> {
+                    List<Long> suspected = (f.getStatus() != null && f.getStatus().isFinal())
+                            ? List.of()
+                            : openFeedbacks.stream()
+                                    .filter(candidate -> f.isPossibleDuplicateOf(candidate, window))
+                                    .map(Feedback::getId)
+                                    .toList();
+                    return toDto(f, suspected);
+                })
                 .toList();
     }
 
@@ -144,7 +159,7 @@ public class FeedbackService {
     public FeedbackResponseDto getFeedbackById(Long id) {
         Feedback feedback = feedbackRepository.findByIdAndDeletedAtIsNull(id)
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy phiếu với ID: " + id));
-        return toDto(feedback, List.of());
+        return toDto(feedback, findSuspectedDuplicateIds(feedback, LocalDateTime.now()));
     }
 
     // 3. Tra cứu phiếu theo mã (CUSTOMER chỉ được xem phiếu của chính mình)
@@ -155,13 +170,15 @@ public class FeedbackService {
         Feedback feedback = feedbackRepository.findByCodeAndDeletedAtIsNull(code.trim())
                 .orElseThrow(() -> new NotFoundException("Không tìm thấy phiếu với mã: " + code));
 
-        if (currentUser != null && !SecurityUtils.isStaff(currentUser)) {
+        boolean isStaff = currentUser != null && SecurityUtils.isStaff(currentUser);
+        if (currentUser != null && !isStaff) {
             if (currentUser.customerId() == null
                     || !Objects.equals(feedback.getCustomerId(), currentUser.customerId())) {
                 throw new ForbiddenException("Bạn không có quyền xem phiếu phản hồi này");
             }
         }
-        return toDto(feedback, List.of());
+        List<Long> suspected = isStaff ? findSuspectedDuplicateIds(feedback, LocalDateTime.now()) : List.of();
+        return toDto(feedback, suspected);
     }
 
     // 4. Cư dân xem danh sách phiếu của chính mình (CF13)
@@ -217,7 +234,8 @@ public class FeedbackService {
                 .findByCustomerIdAndDeletedAtIsNullAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(
                         customer.getId(), idempotencySince);
         for (Feedback recent : recentByCustomer) {
-            if (Objects.equals(normalizeText(recent.getTitle()), title)
+            if ((recent.getStatus() == null || !recent.getStatus().isFinal())
+                    && Objects.equals(normalizeText(recent.getTitle()), title)
                     && Objects.equals(normalizeText(recent.getContent()), content)) {
                 return new CreateFeedbackResult(toDto(recent, List.of()), true);
             }
@@ -303,9 +321,24 @@ public class FeedbackService {
                 .orElseThrow(() -> new NotFoundException(
                         "Không tìm thấy phiếu gốc với ID: " + request.originalFeedbackId()));
 
-        if (original.getStatus().isFinal()) {
+        if (duplicate.getStatus().isFinal()) {
+            throw new BusinessException(
+                    "Phiếu cần gộp đã ở trạng thái kết thúc (" + duplicate.getStatus() + "), không thể gộp");
+        }
+        if (duplicate.getDuplicateCount() > 0) {
+            throw new BusinessException(
+                    "Phiếu này đang là phiếu gốc của " + duplicate.getDuplicateCount() + " phiếu đã gộp khác, không thể gộp vào phiếu khác");
+        }
+        if (original.getStatus().isFinal() || original.getDuplicateOfId() != null) {
             throw new BusinessException(
                     "Phiếu gốc đã ở trạng thái kết thúc (" + original.getStatus() + "), không thể gộp");
+        }
+
+        Role actorRole = Role.CS_STAFF;
+        if (staffRepository != null) {
+            actorRole = staffRepository.findById(authenticatedStaffId)
+                    .map(Staff::getRole)
+                    .orElse(Role.CS_STAFF);
         }
 
         FeedbackStatus previousStatus = duplicate.getStatus();
@@ -325,8 +358,18 @@ public class FeedbackService {
                 previousStatus,
                 savedDuplicate.getStatus(),
                 authenticatedStaffId,
-                Role.CS_STAFF,
+                actorRole,
                 note,
+                now
+        ));
+        statusHistoryRepository.save(new StatusHistory(
+                null,
+                original.getId(),
+                original.getStatus(),
+                original.getStatus(),
+                authenticatedStaffId,
+                actorRole,
+                "Đã gộp phiếu trùng #" + savedDuplicate.getId() + " (" + savedDuplicate.getCode() + ") vào phiếu này",
                 now
         ));
 
@@ -375,7 +418,7 @@ public class FeedbackService {
         }
         Feedback feedback = findActiveFeedback(id);
         if (feedback.getType() != null && feedback.getType().isSimpleFlow()) {
-            throw new BusinessException("Góp ý / khen ngợi không cần phân công bộ phận");
+            throw new BusinessException("Khen ngợi không cần phân công bộ phận");
         }
         if (feedback.getStatus() == FeedbackStatus.RESOLVED || feedback.getStatus().isFinal()) {
             throw new BusinessException("Không thể phân công phiếu ở trạng thái " + feedback.getStatus());
@@ -417,11 +460,12 @@ public class FeedbackService {
         if (assigneeStaffId != null) {
             feedback.setAssignedStaffId(assigneeStaffId);
         }
+        Role actorRole = resolveStaffRole(staffId);
         if (feedback.getStatus() == FeedbackStatus.NEW || feedback.getStatus() == FeedbackStatus.REOPENED) {
             FeedbackStatus oldStatus = feedback.getStatus();
             feedback.changeStatus(FeedbackStatus.ASSIGNED, now);
             statusHistoryRepository.save(new StatusHistory(
-                    null, id, oldStatus, FeedbackStatus.ASSIGNED, staffId, Role.CS_STAFF,
+                    null, id, oldStatus, FeedbackStatus.ASSIGNED, staffId, actorRole,
                     "Phân công bộ phận " + departmentLabel(department), now
             ));
         } else {
@@ -429,6 +473,23 @@ public class FeedbackService {
         }
 
         Feedback saved = feedbackRepository.save(feedback);
+        List<Feedback> mergePeers = findLinkedMergeGroupPeers(saved);
+        if (!mergePeers.isEmpty()) {
+            String deptName = departmentLabel(department);
+            savePublicNotificationResponse(saved.getId(), staffId, actorRole,
+                    "Phiếu đã được phân công cho bộ phận " + deptName + " xử lý.", false, now);
+            for (Feedback peer : mergePeers) {
+                peer.setUpdatedAt(now);
+                feedbackRepository.save(peer);
+                statusHistoryRepository.save(new StatusHistory(
+                        null, peer.getId(), peer.getStatus(), FeedbackStatus.ASSIGNED, staffId, actorRole,
+                        "Phiếu gốc " + saved.getCode() + " đã được phân công bộ phận " + deptName, now
+                ));
+                savePublicNotificationResponse(peer.getId(), staffId, actorRole,
+                        "Phiếu gốc " + saved.getCode() + " đã được phân công cho bộ phận " + deptName + " xử lý.",
+                        false, now);
+            }
+        }
         if (auditService != null) {
             auditService.recordCurrentActor("ASSIGN_FEEDBACK", "feedback:" + id, "SUCCESS",
                     "department=" + department + ", assigneeStaffId=" + assigneeStaffId);
@@ -481,6 +542,21 @@ public class FeedbackService {
             feedbackResponseRepository.save(new FeedbackResponse(
                     null, id, authorId, authorRole, storedContent, internalNote, isSolution, now
             ));
+
+            // Nếu nhân viên hoặc quản lý gửi phản hồi công khai, đồng bộ cho cả phiếu gốc và các phiếu đã gộp
+            if (authorRole != Role.CUSTOMER && !internalNote) {
+                for (Feedback peer : findLinkedMergeGroupPeers(feedback)) {
+                    peer.markFirstResponse(now);
+                    if (isSolution) {
+                        peer.setResolutionSummary(solution);
+                    }
+                    peer.setUpdatedAt(now);
+                    feedbackRepository.save(peer);
+                    feedbackResponseRepository.save(new FeedbackResponse(
+                            null, peer.getId(), authorId, authorRole, storedContent, false, isSolution, now
+                    ));
+                }
+            }
         }
 
         return toDto(feedback, List.of());
@@ -508,6 +584,38 @@ public class FeedbackService {
         statusHistoryRepository.save(new StatusHistory(
                 null, id, oldStatus, target, currentUser.staffId(), changedByRole, note, now
         ));
+        List<Feedback> mergePeers = findLinkedMergeGroupPeers(saved);
+        if (!mergePeers.isEmpty()) {
+            String statusVi = statusLabelVi(target);
+            String extraNote = note != null ? " Ghi chú: " + note : "";
+            boolean showSolution = (target == FeedbackStatus.RESOLVED || target == FeedbackStatus.CLOSED)
+                    && saved.getResolutionSummary() != null && !saved.getResolutionSummary().isBlank();
+            String solText = showSolution ? "\n[Giải pháp]: " + saved.getResolutionSummary() : "";
+
+            savePublicNotificationResponse(saved.getId(), currentUser.staffId(), changedByRole,
+                    "Trạng thái xử lý đã được cập nhật sang: " + statusVi + "." + extraNote + solText,
+                    showSolution, now);
+            for (Feedback peer : mergePeers) {
+                if (target == FeedbackStatus.RESOLVED) {
+                    peer.setResolvedAt(now);
+                } else if (target == FeedbackStatus.CLOSED) {
+                    peer.setClosedAt(now);
+                }
+                if (saved.getResolutionSummary() != null && !saved.getResolutionSummary().isBlank()) {
+                    peer.setResolutionSummary(saved.getResolutionSummary());
+                }
+                peer.setUpdatedAt(now);
+                feedbackRepository.save(peer);
+                statusHistoryRepository.save(new StatusHistory(
+                        null, peer.getId(), oldStatus, target, currentUser.staffId(), changedByRole,
+                        "Phiếu gốc " + saved.getCode() + " chuyển sang " + statusVi + (note != null ? " · " + note : ""),
+                        now
+                ));
+                savePublicNotificationResponse(peer.getId(), currentUser.staffId(), changedByRole,
+                        "Phiếu gốc " + saved.getCode() + " đã được cập nhật trạng thái: " + statusVi + "." + extraNote + solText,
+                        showSolution, now);
+            }
+        }
         if (auditService != null) {
             auditService.recordCurrentActor("CHANGE_STATUS", "feedback:" + id, "SUCCESS",
                     oldStatus + " -> " + target);
@@ -590,6 +698,40 @@ public class FeedbackService {
         }
 
         Feedback saved = feedbackRepository.save(feedback);
+        List<Feedback> mergePeers = findLinkedMergeGroupPeers(saved);
+        if (!mergePeers.isEmpty()) {
+            if ("approve".equals(decision)) {
+                boolean hasSol = saved.getResolutionSummary() != null && !saved.getResolutionSummary().isBlank();
+                String solText = hasSol ? "\n[Giải pháp]: " + saved.getResolutionSummary() : "";
+                String extraReason = reason != null ? " Ghi chú: " + reason : "";
+                savePublicNotificationResponse(saved.getId(), managerId, Role.CS_MANAGER,
+                        "Quản lý đã phê duyệt phương án và giải quyết phiếu." + extraReason + solText, hasSol, now);
+                for (Feedback peer : mergePeers) {
+                    if (hasSol) {
+                        peer.setResolutionSummary(saved.getResolutionSummary());
+                    }
+                    peer.setResolvedAt(now);
+                    peer.setUpdatedAt(now);
+                    feedbackRepository.save(peer);
+                    statusHistoryRepository.save(new StatusHistory(
+                            null, peer.getId(), peer.getStatus(), FeedbackStatus.RESOLVED, managerId, Role.CS_MANAGER,
+                            "Phiếu gốc " + saved.getCode() + " đã được Quản lý phê duyệt phương án và giải quyết", now
+                    ));
+                    savePublicNotificationResponse(peer.getId(), managerId, Role.CS_MANAGER,
+                            "Phiếu gốc " + saved.getCode() + " đã được Quản lý phê duyệt phương án và giải quyết." + extraReason + solText,
+                            hasSol, now);
+                }
+            } else {
+                for (Feedback peer : mergePeers) {
+                    peer.setUpdatedAt(now);
+                    feedbackRepository.save(peer);
+                    statusHistoryRepository.save(new StatusHistory(
+                            null, peer.getId(), peer.getStatus(), FeedbackStatus.IN_PROGRESS, managerId, Role.CS_MANAGER,
+                            "Phiếu gốc " + saved.getCode() + ": Quản lý yêu cầu bộ phận điều chỉnh lại phương án xử lý", now
+                    ));
+                }
+            }
+        }
         if (auditService != null) {
             String action = "approve".equals(decision) ? "APPROVE_FEEDBACK" : "REJECT_FEEDBACK";
             auditService.recordCurrentActor(action, "feedback:" + id, "SUCCESS", reason);
@@ -626,7 +768,7 @@ public class FeedbackService {
         return toDto(feedback, List.of());
     }
 
-    // 15. SC-11: Cư dân mở lại phiếu
+    // 15. SC-11: Cư dân mở lại phiếu (xử lý lại như phiếu mới, tối đa 3 lần; lần 3 tự động chuyển cấp lên Quản lý)
     @Transactional
     public FeedbackResponseDto reopenFeedback(Long id, Long customerId, Map<String, Object> body) {
         if (customerId == null) {
@@ -636,17 +778,66 @@ public class FeedbackService {
         if (!Objects.equals(feedback.getCustomerId(), customerId)) {
             throw new ForbiddenException("Bạn không có quyền mở lại phiếu này");
         }
+        if (feedback.getStatus() != FeedbackStatus.RESOLVED && feedback.getStatus() != FeedbackStatus.CLOSED) {
+            throw new BusinessException("Chỉ có thể mở lại phiếu đã giải quyết hoặc đã đóng");
+        }
         String reason = body != null && body.get("reason") != null ? trimToNull(String.valueOf(body.get("reason"))) : null;
         if (reason == null || reason.length() < 5) {
             throw new BusinessException("Vui lòng nêu lý do mở lại (tối thiểu 5 ký tự)");
         }
+
         FeedbackStatus oldStatus = feedback.getStatus();
         LocalDateTime now = LocalDateTime.now();
+
+        // Đóng phân công cũ (nếu còn) để xử lý lại từ đầu như phiếu mới
+        if (feedbackAssignmentRepository != null) {
+            feedbackAssignmentRepository.findByFeedbackIdAndActiveTrue(id).ifPresent(prev -> {
+                prev.setActive(false);
+                feedbackAssignmentRepository.save(prev);
+            });
+        }
+
         feedback.changeStatus(FeedbackStatus.REOPENED, now);
+
+        // Lần mở lại thứ 3 (MAX_REOPEN) -> tự động chuyển cấp lên Quản lý (CS_MANAGER)
+        boolean autoEscalated = false;
+        if (feedback.getReopenCount() >= Feedback.MAX_REOPEN) {
+            feedback.setEscalated(true);
+            feedback.setEscalationLevel(feedback.getEscalationLevel() + 1);
+            autoEscalated = true;
+        }
+
         Feedback saved = feedbackRepository.save(feedback);
 
+        if (autoEscalated && escalationHistoryRepository != null) {
+            Long managerId = null;
+            if (staffRepository != null) {
+                managerId = staffRepository.findByRoleAndActiveTrue(Role.CS_MANAGER)
+                        .stream()
+                        .map(Staff::getId)
+                        .findFirst()
+                        .orElse(null);
+            }
+            escalationHistoryRepository.save(new EscalationHistory(
+                    null,
+                    saved.getId(),
+                    null,
+                    managerId,
+                    EscalationReason.REPEATED_REOPEN,
+                    saved.getEscalationLevel(),
+                    "Mở lại lần thứ " + saved.getReopenCount() + "/" + Feedback.MAX_REOPEN
+                            + " — tự động chuyển lên Quản lý xử lý. Lý do: " + reason,
+                    now,
+                    true
+            ));
+        }
+
+        String historyNote = autoEscalated
+                ? "Mở lại lần " + saved.getReopenCount() + "/" + Feedback.MAX_REOPEN
+                        + " (tự động chuyển lên Quản lý xử lý): " + reason
+                : "Mở lại lần " + saved.getReopenCount() + "/" + Feedback.MAX_REOPEN + ": " + reason;
         statusHistoryRepository.save(new StatusHistory(
-                null, id, oldStatus, FeedbackStatus.REOPENED, customerId, Role.CUSTOMER, reason, now
+                null, id, oldStatus, FeedbackStatus.REOPENED, customerId, Role.CUSTOMER, historyNote, now
         ));
         return toDto(saved, List.of());
     }
@@ -777,6 +968,31 @@ public class FeedbackService {
                     null, feedback.getId(), currentUser.staffId(), staffRole,
                     resultNote + "\n[Giải pháp]: " + solution, true, true, now
             ));
+        }
+
+        List<Feedback> mergePeers = findLinkedMergeGroupPeers(feedback);
+        if (!mergePeers.isEmpty()) {
+            FeedbackStatus targetStatus = feedback.isRequiresManagerApproval()
+                    ? FeedbackStatus.PENDING_APPROVAL
+                    : FeedbackStatus.IN_PROGRESS;
+            String origMsg = feedback.isRequiresManagerApproval()
+                    ? "Bộ phận xử lý đã gửi phương án, đang chờ Quản lý phê duyệt."
+                    : "Bộ phận xử lý đã cập nhật kết quả kiểm tra và đề xuất giải pháp xử lý.";
+            String peerMsg = "Phiếu gốc " + feedback.getCode() + ": " + origMsg;
+
+            savePublicNotificationResponse(feedback.getId(), currentUser.staffId(), staffRole, origMsg, false, now);
+            for (Feedback peer : mergePeers) {
+                if (!feedback.isRequiresManagerApproval()) {
+                    peer.setResolutionSummary(solution);
+                }
+                peer.setUpdatedAt(now);
+                feedbackRepository.save(peer);
+                statusHistoryRepository.save(new StatusHistory(
+                        null, peer.getId(), peer.getStatus(), targetStatus,
+                        currentUser.staffId(), staffRole, peerMsg, now
+                ));
+                savePublicNotificationResponse(peer.getId(), currentUser.staffId(), staffRole, peerMsg, false, now);
+            }
         }
 
         return toDto(feedback, List.of());
@@ -963,20 +1179,83 @@ public class FeedbackService {
     }
 
     private List<Long> findSuspectedDuplicateIds(Feedback feedback, LocalDateTime now) {
-        if (feedback.getCategoryId() == null || feedback.getLocation() == null || feedback.getLocation().isBlank()) {
+        if (feedback == null || (feedback.getStatus() != null && feedback.getStatus().isFinal())) {
             return List.of();
         }
         Duration window = Duration.ofHours(duplicateWindowHours);
-        List<Feedback> candidates = feedbackRepository.findDuplicateCandidates(
-                feedback.getCategoryId(),
-                feedback.getLocation(),
-                now.minus(window),
+        LocalDateTime ref = feedback.getCreatedAt() != null ? feedback.getCreatedAt() : now;
+        List<Feedback> candidates = feedbackRepository.findOpenCandidatesInWindow(
+                ref.minus(window),
+                ref.plus(window),
                 FINAL_STATUSES
         );
+        if (candidates == null || candidates.isEmpty()) {
+            return List.of();
+        }
         return candidates.stream()
                 .filter(candidate -> feedback.isPossibleDuplicateOf(candidate, window))
                 .map(Feedback::getId)
                 .toList();
+    }
+
+    private List<Feedback> findLinkedMergeGroupPeers(Feedback feedback) {
+        // Phiếu đã mở lại (reopenCount > 0) được xử lý độc lập như phiếu mới, không đồng bộ theo nhóm gộp
+        if (feedback == null || feedback.getId() == null || feedback.getReopenCount() > 0) {
+            return List.of();
+        }
+        Long rootId = feedback.getDuplicateOfId() != null ? feedback.getDuplicateOfId() : feedback.getId();
+        List<Feedback> peers = new ArrayList<>();
+        if (!Objects.equals(rootId, feedback.getId())) {
+            feedbackRepository.findByIdAndDeletedAtIsNull(rootId).ifPresent(peers::add);
+        }
+        List<Feedback> children = feedbackRepository.findByDuplicateOfIdAndDeletedAtIsNull(rootId);
+        if (children != null) {
+            for (Feedback child : children) {
+                if (!Objects.equals(child.getId(), feedback.getId())) {
+                    peers.add(child);
+                }
+            }
+        }
+        return peers;
+    }
+
+    private void savePublicNotificationResponse(Long feedbackId,
+                                                Long staffId,
+                                                Role role,
+                                                String content,
+                                                boolean isSolution,
+                                                LocalDateTime at) {
+        if (feedbackResponseRepository == null || feedbackId == null || content == null || content.isBlank()) {
+            return;
+        }
+        feedbackResponseRepository.save(new FeedbackResponse(
+                null, feedbackId, staffId, role, content, false, isSolution, at
+        ));
+    }
+
+    private Role resolveStaffRole(Long staffId) {
+        if (staffId == null || staffRepository == null) {
+            return Role.CS_STAFF;
+        }
+        return staffRepository.findById(staffId)
+                .map(Staff::getRole)
+                .orElse(Role.CS_STAFF);
+    }
+
+    private String statusLabelVi(FeedbackStatus status) {
+        if (status == null) return "";
+        return switch (status) {
+            case NEW -> "Mới";
+            case ASSIGNED -> "Đã phân công";
+            case IN_PROGRESS -> "Đang xử lý";
+            case WAITING_INFO -> "Chờ bổ sung";
+            case PENDING_APPROVAL -> "Chờ duyệt";
+            case RESOLVED -> "Đã giải quyết";
+            case REOPENED -> "Mở lại";
+            case CLOSED -> "Đã đóng";
+            case REJECTED -> "Từ chối";
+            case MERGED -> "Đã gộp";
+        };
     }
 
     private String trimToNull(String value) {

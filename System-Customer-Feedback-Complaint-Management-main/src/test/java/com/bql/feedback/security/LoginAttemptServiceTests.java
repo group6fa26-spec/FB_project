@@ -57,6 +57,14 @@ class LoginAttemptServiceTests {
 
         clock.plusSeconds(900);
         assertDoesNotThrow(() -> service.checkAllowed("usera"));
+
+        // Đợt 2 sau khi hết 15 phút: sai thêm 3 lần nữa -> đánh dấu khóa vĩnh viễn (yêu cầu xuống BQL)
+        var f1 = service.recordFailure("usera");
+        assertTrue(!f1.permanentlyLocked() && f1.remainingAttempts() == 2 && f1.lockoutCount() == 1);
+        var f2 = service.recordFailure("usera");
+        assertTrue(!f2.permanentlyLocked() && f2.remainingAttempts() == 1);
+        var f3 = service.recordFailure("usera");
+        assertTrue(f3.permanentlyLocked());
     }
 
     @Test

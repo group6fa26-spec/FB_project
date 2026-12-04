@@ -294,7 +294,6 @@ export function CustomerAccountCard({ customer: c }) {
       { key: 'ver',   label: 'Xác minh cư dân',   children: <Tag color={c.verifiedResident ? 'green' : 'orange'}>{c.verifiedResident ? 'Đã xác minh' : 'Chưa xác minh'}</Tag> },
       { key: 'blk',   label: 'Khóa',              children: <Tag color={c.blocked ? 'red' : 'green'}>{c.blocked ? 'Đang bị khóa' : 'Bình thường'}</Tag> },
       { key: 'spam',  label: 'Vi phạm spam',       children: `${c.spamStrikes ?? 0} lần` },
-      { key: 'trust', label: 'Điểm tin cậy',       children: `${c.ratingTrustScore ?? 100}%` },
     ]} />
   );
 }

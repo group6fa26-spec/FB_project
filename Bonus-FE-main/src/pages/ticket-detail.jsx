@@ -2,10 +2,10 @@
 // Trang này chỉ GHÉP các feature; mỗi hành động nằm trong file riêng ở tầng features.
 // Hiển thị/ẩn nút chỉ để giao diện gọn — backend mới là nơi kiểm tra quyền thật (IA-CF02).
 import { Link, useParams } from 'react-router-dom';
-import { Button, Card, Descriptions, Space, Tag } from 'antd';
+import { Alert, Button, Card, Descriptions, Space, Tag } from 'antd';
 import { fmt, useRequest } from '@shared/lib.js';
 import { ErrorState, Loading, Page, PageBar } from '@shared/ui.jsx';
-import { ApprovalBanner, AttachmentList, AuditLog, EscalatedTag, PriorityTag, StatusTag, TYPE_LABEL, getTicket, locationText } from '@entities/ticket.jsx';
+import { ApprovalBanner, AttachmentList, AuditLog, EscalatedTag, MAX_REOPEN, PriorityTag, StatusTag, TYPE_LABEL, getTicket, locationText } from '@entities/ticket.jsx';
 import { getDepartments } from '@entities/department.js';
 import { listCategories } from '@entities/category.js';
 import { listStaff } from '@entities/staff.js';
@@ -34,6 +34,7 @@ export function TicketDetailPage() {
   }, [id]);
 
   const back = user.role === 'manager' ? '/manager/escalated' : '/staff/queue';
+  const detailBase = user.role === 'manager' ? '/manager/complaints' : '/staff/complaints';
   if (loading) return <Page><Loading /></Page>;
   if (error) return <Page><ErrorState error={error} onRetry={reload} /></Page>;
   const { ticket: c, departments, categories, staffList } = data;
@@ -59,12 +60,20 @@ export function TicketDetailPage() {
               children: (
                 <Space wrap size={[4, 4]}>
                   <StatusTag status={c.status} />
+                  {c.reopenCount > 0 && <Tag color="red">Mở lại {c.reopenCount}/{MAX_REOPEN}</Tag>}
                   {c.escalated && <EscalatedTag />}
                   {c.afterHours && <Tag color="purple">Ngoài giờ</Tag>}
                   {c.missingInfo && <Tag color="warning">Thiếu thông tin</Tag>}
                   {c.requiresManagerApproval && <Tag color="orange">Cần duyệt</Tag>}
-                  {c.duplicateOfId && <Tag>Trùng #{c.duplicateOfId}</Tag>}
+                  {c.duplicateOfId && (
+                    <Link to={`${detailBase}/${c.duplicateOfId}`}>
+                      <Tag color="blue">Đã gộp vào #{c.duplicateOfId}</Tag>
+                    </Link>
+                  )}
                   {c.duplicateCount > 0 && <Tag color="cyan">Đã gộp {c.duplicateCount} phiếu</Tag>}
+                  {c.suspectedDuplicateIds?.length > 0 && !['Closed', 'Rejected', 'Merged'].includes(c.status) && (
+                    <Tag color="orange">Nghi trùng ({c.suspectedDuplicateIds.length})</Tag>
+                  )}
                 </Space>
               ),
             },
@@ -85,6 +94,16 @@ export function TicketDetailPage() {
         </Card>
 
         <ApprovalBanner approval={c.approval} />
+        {c.status === 'Reopened' && (
+          <Alert
+            type="warning"
+            showIcon
+            message={c.escalated
+              ? `Phiếu đã được mở lại lần ${c.reopenCount}/${MAX_REOPEN} — tự động chuyển cấp lên Quản lý`
+              : `Phiếu đã được cư dân mở lại (lần ${c.reopenCount}/${MAX_REOPEN})`}
+            description="Xử lý phiếu độc lập từ đầu như phiếu mới (phân loại, phân công bộ phận, phản hồi lại — không đồng bộ theo nhóm phiếu gộp)."
+          />
+        )}
         <ApproveCard {...ctx} />
         <MergeCard {...ctx} />
         <ClassifyCard {...ctx} />

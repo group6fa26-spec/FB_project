@@ -28,6 +28,7 @@ public interface FeedbackRepository extends Repository<Feedback, Long> {
     List<Feedback> findByDeletedAtIsNull();
     Optional<Feedback> findByIdAndDeletedAtIsNull(Long id);
     Optional<Feedback> findByCodeAndDeletedAtIsNull(String code);
+    List<Feedback> findByDuplicateOfIdAndDeletedAtIsNull(Long duplicateOfId);
 
     /** Cư dân chỉ xem phiếu của mình: ép điều kiện chủ phiếu ngay ở tầng dữ liệu (CF13). */
     Optional<Feedback> findByIdAndCustomerIdAndDeletedAtIsNull(Long id, Long customerId);
@@ -95,6 +96,19 @@ public interface FeedbackRepository extends Repository<Feedback, Long> {
                                            @Param("location") String location,
                                            @Param("since") LocalDateTime since,
                                            @Param("finalStatuses") Collection<FeedbackStatus> finalStatuses);
+
+    /** Các phiếu còn mở trong khoảng thời gian gần nhau để kiểm tra nghi trùng. */
+    @Query("""
+        select f from Feedback f
+        where f.deletedAt is null
+          and f.createdAt >= :since
+          and f.createdAt <= :until
+          and f.status not in :finalStatuses
+        order by f.createdAt asc
+        """)
+    List<Feedback> findOpenCandidatesInWindow(@Param("since") LocalDateTime since,
+                                              @Param("until") LocalDateTime until,
+                                              @Param("finalStatuses") Collection<FeedbackStatus> finalStatuses);
 
     // ---------- Dashboard / báo cáo (CF15, CF16) ----------
     interface StatusCount { FeedbackStatus getStatus(); long getTotal(); }

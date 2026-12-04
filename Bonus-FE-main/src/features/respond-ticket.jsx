@@ -18,6 +18,14 @@ export function RespondCard({ ticket: c, onDone }) {
       {c.responses.length ? c.responses.map((r, i) => <ReplyBlock key={i} reply={r} showInternal />) : <EmptyState text="Chưa có phản hồi." />}
       {!closed && (
         <>
+          {c.duplicateCount > 0 && !(c.reopenCount > 0) && (
+            <Alert type="info" showIcon style={{ margin: '12px 0' }}
+              message={`Phiếu gốc này đã gộp ${c.duplicateCount} phiếu trùng — phản hồi công khai sẽ tự động gửi tới cả phiếu gốc và các phiếu đã gộp.`} />
+          )}
+          {c.duplicateOfId && !(c.reopenCount > 0) && (
+            <Alert type="info" showIcon style={{ margin: '12px 0' }}
+              message={`Phiếu này đã được gộp vào phiếu gốc #${c.duplicateOfId} — phản hồi công khai sẽ được đồng bộ tới cả phiếu gốc và các phiếu cùng nhóm gộp.`} />
+          )}
           {critNeedsApproval && <Alert type="warning" showIcon style={{ margin: '12px 0' }} message="Phiếu khẩn cấp: cần Quản lý duyệt phương án trước khi gửi kết quả cho khách (server sẽ từ chối nếu chưa duyệt)." />}
           <Form form={form} layout="vertical" onFinish={submit} style={{ marginTop: 12 }}>
             <Form.Item name="content" label="Nội dung trả lời" rules={[{ required: true, min: 3, message: 'Vui lòng nhập nội dung.' }]}><Input.TextArea rows={3} /></Form.Item>

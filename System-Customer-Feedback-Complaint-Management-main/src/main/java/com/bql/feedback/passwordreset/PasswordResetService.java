@@ -106,7 +106,7 @@ public class PasswordResetService {
 
         String temporaryPassword = generateTemporaryPassword();
         account.setPassword(passwordEncoder.encode(temporaryPassword));
-        account.setMustChangePassword(true);
+        account.setMustChangePassword(false);
         userAccountRepository.save(account);
 
         log.info("[PasswordReset] Generated temporary password for account '{}', sending email...", account.getUsername());

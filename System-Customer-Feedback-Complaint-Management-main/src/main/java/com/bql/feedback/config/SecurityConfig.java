@@ -3,7 +3,6 @@ package com.bql.feedback.config;
 import com.bql.feedback.exception.ErrorResponse;
 import com.bql.feedback.security.JwtAuthenticationFilter;
 import com.bql.feedback.security.JwtService;
-import com.bql.feedback.security.MustChangePasswordFilter;
 import com.bql.feedback.security.RateLimitFilter;
 import com.bql.feedback.security.SecurityMonitoringService;
 import org.springframework.beans.factory.ObjectProvider;
@@ -84,9 +83,6 @@ public class SecurityConfig {
                 // Xác thực token JWT trước khi kiểm tra quyền truy cập
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService),
                         UsernamePasswordAuthenticationFilter.class)
-                // Chặn API nghiệp vụ nếu tài khoản bắt buộc đổi mật khẩu tạm
-                .addFilterAfter(new MustChangePasswordFilter(),
-                        JwtAuthenticationFilter.class)
                 // Giới hạn tần suất request theo IP trước khi xác thực JWT
                 .addFilterBefore(new RateLimitFilter(authPerMinute, feedbackPerMinute, trustForwardedFor, securityMonitoringService),
                         JwtAuthenticationFilter.class);

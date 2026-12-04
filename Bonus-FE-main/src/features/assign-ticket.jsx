@@ -14,7 +14,7 @@ export function AssignCard({ ticket: c, departments, onDone }) {
     (v) => api(`/api/feedbacks/${c.id}/assignments`, { method: 'POST', body: { department_id: v.department_id, due_at: v.due_at ? v.due_at.toISOString() : '' } }),
     { form, success: 'Đã giao việc.', onDone: async () => { form.resetFields(); await onDone(); } });
 
-  if (SIMPLE_TYPES.includes(c.type)) return null;          // góp ý / khen ngợi không cần phân công (BR-09)
+  if (SIMPLE_TYPES.includes(c.type)) return null;          // khen ngợi không cần phân công (BR-09)
   const canAssign = !['Resolved', 'Closed'].includes(c.status);
 
   return (

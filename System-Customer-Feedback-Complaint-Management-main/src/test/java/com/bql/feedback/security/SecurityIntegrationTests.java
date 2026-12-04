@@ -286,12 +286,19 @@ class SecurityIntegrationTests {
 
     @Test
     void lockedAfterFiveWrongPasswords() throws Exception {
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 4; i++) {
             mvc.perform(post("/api/auth/login")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{\"username\":\"locktest\",\"password\":\"sai\"}"))
                     .andExpect(status().isUnauthorized());
         }
+        mvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"locktest\",\"password\":\"sai\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER))
+                .andExpect(jsonPath("$.retryAfterSeconds").isNumber());
+
         mvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"locktest\",\"password\":\"Pass@123\"}"))

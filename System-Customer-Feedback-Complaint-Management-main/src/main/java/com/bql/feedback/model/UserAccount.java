@@ -34,6 +34,7 @@ public class UserAccount {
     private boolean mustChangePassword;
     private boolean deleted;
     private LocalDateTime deletedAt;
+    private Boolean lockedByFailedLogin;
 
     protected UserAccount() {
     }
@@ -79,4 +80,6 @@ public class UserAccount {
     public void setDeletedAt(LocalDateTime deletedAt) { this.deletedAt = deletedAt; }
     public boolean isDeleted() { return deleted || deletedAt != null; }
     public void setDeleted(boolean deleted) { this.deleted = deleted; }
+    public boolean isLockedByFailedLogin() { return Boolean.TRUE.equals(lockedByFailedLogin); }
+    public void setLockedByFailedLogin(boolean lockedByFailedLogin) { this.lockedByFailedLogin = lockedByFailedLogin; }
 }

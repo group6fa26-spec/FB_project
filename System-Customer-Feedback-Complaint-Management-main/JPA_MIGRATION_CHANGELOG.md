@@ -971,3 +971,189 @@ Các cột đa hình `uploaded_by_id`, `author_id`, `changed_by_id` không có F
   - `LoginAttemptServiceTests`: 2
   - `PasswordMigrationRunnerTests`: 2
   - `FeedbackApplicationTests`: 1
+
+
+---
+
+## 29. Xóa phần hiển thị "Điểm tin cậy" trên giao diện Frontend
+
+- **Ngày:** 2026-12-04
+- **Mục tiêu:** Loại bỏ phần hiển thị **Điểm tin cậy** (`ratingTrustScore`) trên các màn hình cư dân, quản lý tài khoản và danh sách cư dân theo yêu cầu giao diện, đồng thời giữ nguyên trường `ratingTrustScore` ở backend để không ảnh hưởng schema DB và tương thích API.
+- **Phạm vi:** Chỉnh sửa **3 file** Frontend (`Bonus-FE-main/src/features/customer-profile.jsx`, `Bonus-FE-main/src/features/manage-accounts.jsx`, `Bonus-FE-main/src/pages/staff-customers.jsx`).
+
+### Chi tiết thay đổi
+
+1. **`Bonus-FE-main/src/features/customer-profile.jsx`** *(chỉnh sửa)*
+   - Xóa mục `Điểm tin cậy` (thanh `Progress`) trong `CustomerInfoCard`, bỏ import `Progress` không còn dùng, và bỏ `span: 2` ở mục `Ngày tạo hồ sơ` để giữ bố cục 2 cột gọn gàng.
+2. **`Bonus-FE-main/src/features/manage-accounts.jsx`** *(chỉnh sửa)*
+   - Xóa mục `Điểm tin cậy` trong `CustomerAccountCard`.
+3. **`Bonus-FE-main/src/pages/staff-customers.jsx`** *(chỉnh sửa)*
+   - Xóa cột `Tin cậy` khỏi bảng danh sách cư dân và bỏ import `Progress` không còn dùng.
+
+### Kết quả kiểm tra
+
+- **Build Frontend:** `npm --prefix Bonus-FE-main run build` → **`vite build` thành công**, không còn tham chiếu `ratingTrustScore` / `Điểm tin cậy` trong `Bonus-FE-main/src`.
+
+---
+
+## 30. Bỏ cơ chế bắt buộc đổi mật khẩu sau khi Quên mật khẩu & sửa lỗi 403 sau khi đăng nhập bằng mật khẩu từ email
+
+- **Ngày:** 2026-12-04
+- **Mục tiêu:** Khắc phục lỗi cư dân sau khi dùng chức năng **Quên mật khẩu** và đăng nhập bằng mật khẩu gửi qua email vẫn đăng nhập được nhưng không thể gửi phiếu mới, xem hồ sơ hoặc xem phiếu cũ (do `PasswordResetService` bật `mustChangePassword = true` khiến `MustChangePasswordFilter` chặn toàn bộ `/api/**` bằng HTTP `403`, đồng thời trang hồ sơ cư dân gọi `GET /api/customers/me` trước khi render form đổi mật khẩu). Bỏ hẳn yêu cầu bắt buộc đổi lại mật khẩu.
+- **Phạm vi:** Chỉnh sửa **4 file** Backend (`PasswordResetService.java`, `SecurityConfig.java`, `PasswordResetController.java`, `PasswordResetMailService.java`) và **2 file** Frontend (`Bonus-FE-main/src/pages/forgot.jsx`, `Bonus-FE-main/src/features/password-reset.jsx`).
+
+### Chi tiết thay đổi
+
+1. **`src/main/java/com/bql/feedback/passwordreset/PasswordResetService.java`** *(chỉnh sửa)*
+   - Đổi `account.setMustChangePassword(true)` thành `account.setMustChangePassword(false)` trong `requestReset(...)`.
+2. **`src/main/java/com/bql/feedback/config/SecurityConfig.java`** *(chỉnh sửa)*
+   - Gỡ bỏ `.addFilterAfter(new MustChangePasswordFilter(), JwtAuthenticationFilter.class)` và import không còn dùng để không còn chặn API đối với cả các tài khoản đã từng bị gắn `must_change_password = 1` trong DB trước đó.
+3. **`src/main/java/com/bql/feedback/passwordreset/PasswordResetController.java` & `PasswordResetMailService.java`** *(chỉnh sửa)*
+   - Cập nhật tiêu đề, nội dung email và message phản hồi API từ "mật khẩu tạm thời / bắt buộc đổi lại" sang "mật khẩu mới" cho phép đăng nhập và sử dụng hệ thống ngay.
+4. **`Bonus-FE-main/src/pages/forgot.jsx` & `Bonus-FE-main/src/features/password-reset.jsx`** *(chỉnh sửa)*
+   - Cập nhật chữ hiển thị trên màn hình Quên mật khẩu tương ứng với luồng cấp mật khẩu mới.
+
+### Kết quả kiểm tra
+
+- **Biên dịch Backend:** `.\mvnw.cmd -o test-compile` → **`BUILD SUCCESS`** (107 file nguồn chính, 16 file test).
+- **Build Frontend:** `vite build` → **thành công**.
+
+---
+
+## 31. Sửa toàn bộ chức năng phát hiện và gộp phiếu trùng lặp
+
+- **Ngày:** 2026-12-04
+- **Mục tiêu:** Khắc phục các lỗi khiến cảnh báo phiếu nghi trùng không hiển thị với CSKH/Quản lý, điều kiện phát hiện trùng quá hẹp, không gộp được phiếu ở trạng thái đang xử lý, và giao diện gộp bắt nhập thủ công ID số.
+- **Phạm vi:** Chỉnh sửa **4 file** Backend (`Feedback.java`, `FeedbackStatus.java`, `FeedbackRepository.java`, `FeedbackService.java`) và **5 file** Frontend (`merge-ticket.jsx`, `ticket-detail.jsx`, `ticket-table.jsx`, `ticket.jsx`, `customer-ticket.jsx`).
+
+### Chi tiết thay đổi
+
+1. **`src/main/java/com/bql/feedback/model/Feedback.java`** *(chỉnh sửa)*
+   - Nâng cấp `isPossibleDuplicateOf(Feedback o, Duration window)`: loại trừ chính phiếu theo `id` (thay vì chỉ `o != this`), bỏ qua các phiếu đã ở trạng thái kết thúc, chuẩn hóa khu vực vị trí theo `Tòa · Tầng` (bỏ ghi chú trong ngoặc cuối chuỗi và số phòng khác nhau trên cùng tầng), hỗ trợ phát hiện trùng theo: cùng danh mục + khu vực, cùng dịch vụ + khu vực khi chưa phân loại danh mục, hoặc trùng tiêu đề.
+2. **`src/main/java/com/bql/feedback/model/FeedbackStatus.java`** *(chỉnh sửa)*
+   - Cho phép chuyển sang `MERGED` từ các trạng thái đang mở (`NEW`, `ASSIGNED`, `IN_PROGRESS`, `WAITING_INFO`, `PENDING_APPROVAL`, `REOPENED`) thay vì chỉ `NEW`.
+3. **`src/main/java/com/bql/feedback/repository/FeedbackRepository.java`** *(chỉnh sửa)*
+   - Thêm truy vấn `findOpenCandidatesInWindow(since, until, finalStatuses)` sắp xếp theo `createdAt asc`.
+4. **`src/main/java/com/bql/feedback/service/FeedbackService.java`** *(chỉnh sửa)*
+   - Tính và trả đầy đủ `suspectedDuplicateIds` trong `getAllFeedbacks()` (tính in-memory, không phát sinh query N+1), `getFeedbackById()` và `getFeedbackByCode()` (cho nhân viên).
+   - Cập nhật `findSuspectedDuplicateIds(...)` dùng mốc `feedback.getCreatedAt()` thay vì `now`, trả rỗng nếu phiếu đã kết thúc.
+   - Bổ sung kiểm tra an toàn trong `mergeDuplicateFeedback(...)` (chặn gộp phiếu đã kết thúc, phiếu đang là phiếu gốc có `duplicateCount > 0`, hoặc phiếu gốc đã bị gộp), ghi đúng vai trò người thao tác (`CS_STAFF`/`CS_MANAGER`) và lưu `StatusHistory` trên **cả phiếu trùng lẫn phiếu gốc**.
+   - Bỏ qua phiếu đã kết thúc trong kiểm tra idempotency khi tạo phiếu mới.
+5. **Frontend (`merge-ticket.jsx`, `ticket-detail.jsx`, `ticket-table.jsx`, `ticket.jsx`, `customer-ticket.jsx`)** *(chỉnh sửa)*
+   - `merge-ticket.jsx`: thay `InputNumber` bằng `Select` có tìm kiếm theo mã phiếu/tiêu đề/vị trí/ID, đẩy các phiếu `[Nghi trùng]` lên đầu, thêm nút **Chọn làm phiếu gốc**, đồng bộ form khi đổi phiếu, hiển thị trạng thái rõ ràng khi phiếu đã `Merged` hoặc đang là phiếu gốc, ẩn với `dept_staff`.
+   - `ticket-detail.jsx` & `ticket-table.jsx`: gắn nhãn `Nghi trùng`, `Gộp X`, và biến nhãn `Đã gộp vào #ID` thành link bấm sang phiếu gốc.
+   - `ticket.jsx` & `customer-ticket.jsx`: xử lý trạng thái `Merged` và `Rejected` trong `TicketSteps` và hiển thị banner thông báo phiếu đã được gộp cho cư dân.
+
+### Kết quả kiểm tra
+
+- **Biên dịch Backend:** `.\mvnw.cmd -o test-compile` → **`BUILD SUCCESS`**.
+- **Build Frontend:** `vite build` → **thành công**.
+
+---
+
+## 32. Mở chức năng Phân công bộ phận xử lý cho phân loại Góp ý (`SUGGESTION`)
+
+- **Ngày:** 2026-12-04
+- **Mục tiêu:** Cho phép các phiếu thuộc phân loại **Góp ý (`SUGGESTION`)** đi theo đầy đủ luồng phân công bộ phận xử lý (tương tự Khiếu nại và Đề xuất), chỉ giữ riêng **Khen ngợi (`PRAISE`)** đi luồng đơn giản.
+- **Phạm vi:** Chỉnh sửa **2 file** Backend (`FeedbackType.java`, `FeedbackService.java`) và **2 file** Frontend (`Bonus-FE-main/src/entities/ticket.jsx`, `Bonus-FE-main/src/features/assign-ticket.jsx`).
+
+### Chi tiết thay đổi
+
+1. **`src/main/java/com/bql/feedback/model/FeedbackType.java`** *(chỉnh sửa)*
+   - Đổi `isSimpleFlow()` từ `this == SUGGESTION || this == PRAISE` thành `this == PRAISE`.
+2. **`src/main/java/com/bql/feedback/service/FeedbackService.java`** *(chỉnh sửa)*
+   - Cập nhật thông báo chặn phân công trong `assignFeedback(...)` thành `"Khen ngợi không cần phân công bộ phận"`.
+3. **`Bonus-FE-main/src/entities/ticket.jsx` & `Bonus-FE-main/src/features/assign-ticket.jsx`** *(chỉnh sửa)*
+   - Bỏ `'suggestion'` khỏi `SIMPLE_TYPES` → hiển thị đầy đủ thẻ **Phân công bộ phận** (`AssignCard`), luồng đổi trạng thái (`ChangeStatusCard`) và thanh tiến trình 5 bước (`TicketSteps`) cho phiếu Góp ý.
+
+### Kết quả kiểm tra
+
+- **Biên dịch Backend:** `.\mvnw.cmd -o test-compile` → **`BUILD SUCCESS`**.
+- **Build Frontend:** `vite build` → **thành công**.
+
+---
+
+## 33. Đồng bộ gửi thông báo phản hồi và tiến trình xử lý cho cả phiếu gốc và các phiếu đã gộp
+
+- **Ngày:** 2026-12-04
+- **Mục tiêu:** Khi nhân viên hoặc Quản lý gửi phản hồi công khai hay cập nhật xử lý (phân công bộ phận, gửi kết quả điều tra, phê duyệt/từ chối phương án, đổi trạng thái) trên phiếu thuộc nhóm đã gộp, tự động gửi thông báo đồng bộ cho **cả phiếu gốc và toàn bộ các phiếu đã gộp với phiếu đó**.
+- **Phạm vi:** Chỉnh sửa **2 file** Backend (`FeedbackRepository.java`, `FeedbackService.java`) và **3 file** Frontend (`Bonus-FE-main/src/entities/ticket.jsx`, `Bonus-FE-main/src/features/respond-ticket.jsx`, `Bonus-FE-main/src/pages/customer-ticket.jsx`).
+
+### Chi tiết thay đổi
+
+1. **`src/main/java/com/bql/feedback/repository/FeedbackRepository.java`** *(chỉnh sửa)*
+   - Thêm phương thức `findByDuplicateOfIdAndDeletedAtIsNull(Long duplicateOfId)` để truy vấn tất cả các phiếu đã gộp vào một phiếu gốc.
+2. **`src/main/java/com/bql/feedback/service/FeedbackService.java`** *(chỉnh sửa)*
+   - Thêm các helper: `findLinkedMergeGroupPeers(Feedback)` (lấy toàn bộ phiếu liên quan trong nhóm gộp: phiếu gốc + các phiếu đã gộp, trừ chính phiếu đang thao tác), `savePublicNotificationResponse(...)`, `resolveStaffRole(...)` và `statusLabelVi(...)`.
+   - **`addResponse(...)`**: khi nhân viên/quản lý gửi phản hồi công khai (`!internalNote`), tự động sao chép `FeedbackResponse` và cập nhật `firstResponseAt`/`resolutionSummary`/`updatedAt` cho tất cả các phiếu cùng nhóm gộp.
+   - **`assignFeedback(...)`**: khi phiếu có phiếu gộp liên quan, ghi nhận thông báo phân công bộ phận vào `FeedbackResponse` công khai cho cả phiếu gốc lẫn các phiếu đã gộp và cập nhật `StatusHistory` trên từng phiếu gộp.
+   - **`submitAssignmentResult(...)`**: đồng bộ `StatusHistory`, thông báo công khai về việc bộ phận đã gửi kết quả / chờ Quản lý duyệt (không lộ ghi chú nội bộ) và `resolutionSummary` (khi không cần duyệt) cho cả phiếu gốc lẫn các phiếu đã gộp.
+   - **`approveFeedback(...)`**: khi Quản lý duyệt phương án, đồng bộ `StatusHistory` (`RESOLVED`), `resolutionSummary`, `resolvedAt` và thông báo công khai kèm giải pháp cho cả phiếu gốc lẫn các phiếu đã gộp; khi từ chối, đồng bộ lịch sử điều chỉnh phương án.
+   - **`changeStatus(...)`**: khi đổi trạng thái phiếu thuộc nhóm gộp, đồng bộ `StatusHistory`, `resolvedAt`/`closedAt`/`resolutionSummary` và gửi thông báo công khai trạng thái mới cho cả phiếu gốc và các phiếu đã gộp.
+3. **Frontend (`ticket.jsx`, `respond-ticket.jsx`, `customer-ticket.jsx`)** *(chỉnh sửa)*
+   - `ticket.jsx`: bổ sung hiển thị ghi chú (`h.note`) trong `StatusTimeline` để cư dân thấy rõ nội dung từng bước xử lý trong mục **Tiến trình**.
+   - `respond-ticket.jsx`: hiển thị cảnh báo thông tin cho nhân viên/quản lý khi phiếu có `duplicateCount > 0` hoặc `duplicateOfId` để biết phản hồi công khai sẽ tự động gửi tới cả phiếu gốc và các phiếu đã gộp.
+   - `customer-ticket.jsx`: làm rõ nội dung banner phiếu đã gộp rằng mọi phản hồi và cập nhật xử lý từ Ban quản lý sẽ được thông báo trực tiếp trên phiếu.
+
+### Kết quả kiểm tra
+
+- **Biên dịch Backend:** `.\mvnw.cmd -o test-compile` → **`BUILD SUCCESS`** (107 file nguồn chính, 16 file test).
+- **Build Frontend:** `vite build` → **thành công**.
+
+
+---
+
+## 34. Cơ chế khóa đăng nhập 2 đợt (cảnh báo số lần còn lại, đếm ngược 15 phút, khóa tài khoản vĩnh viễn yêu cầu xuống BQL)
+
+- **Ngày:** 2026-12-04
+- **Mục tiêu:** Bổ sung cảnh báo số lần thử còn lại khi nhập sai mật khẩu, hiển thị đồng hồ đếm ngược trực tiếp (`MM:SS`) trong thời gian khóa tạm 15 phút, và khóa vĩnh viễn tài khoản trong DB (yêu cầu xuống Ban quản lý mở lại) nếu sau khi hết 15 phút tiếp tục nhập sai thêm 5 lần nữa.
+- **Phạm vi:** Chỉnh sửa **9 file** Backend (`UserAccount.java`, `CorsConfig.java`, `ErrorResponse.java`, `GlobalExceptionHandler.java`, `RateLimitFilter.java`, `LoginAttemptService.java`, `AuthService.java`, `AccountManagementService.java`, `AccountManagementController.java`), **3 file** test (`LoginAttemptServiceTests.java`, `AuthServiceResidentRegistrationTests.java`, `SecurityIntegrationTests.java`) và **2 file** Frontend (`Bonus-FE-main/src/shared/api.js`, `Bonus-FE-main/src/features/auth.jsx`).
+
+### Chi tiết thay đổi
+
+1. **Backend — Theo dõi 2 đợt sai & khóa tài khoản vĩnh viễn**
+   - `UserAccount.java`: thêm trường nullable `Boolean lockedByFailedLogin` (tương thích an toàn `ddl-auto=update` trên SQL Server) để lưu trạng thái khóa do nhập sai mật khẩu bền vững trong DB.
+   - `LoginAttemptService.java`: mở rộng `AttemptState` với `lockoutCount`, giữ nguyên `lockoutCount` sau khi hết khóa tạm 15 phút, và trả `FailureOutcome` cho `AuthService`:
+     - **Đợt 1 (lần sai 1–4):** trả số lần còn lại (`remainingAttempts`).
+     - **Đợt 1 (lần sai 5):** khóa tạm 15 phút (`temporarilyLocked = true`, `retryAfterSeconds = 900`) và ghi Audit Log `LOGIN_LOCKED`.
+     - **Đợt 2 (sau khi hết 15 phút, lần sai 1–4):** cảnh báo sắp bị khóa vĩnh viễn và phải xuống BQL mở lại.
+     - **Đợt 2 (lần sai 5):** đánh dấu `permanentlyLocked = true` và ghi Audit Log `LOGIN_PERMANENTLY_LOCKED`.
+   - `AuthService.java`: đặt `@Transactional(noRollbackFor = {ForbiddenException.class, UnauthorizedException.class, TooManyRequestsException.class})` trên `login(...)`; kiểm tra `account.isLockedByFailedLogin()` ngay đầu hàm; trả `401` kèm cảnh báo số lần còn lại, `429` kèm `retryAfterSeconds` ngay ở lần sai thứ 5 đợt 1, và gọi `lockAccountPermanently(account)` (vô hiệu hóa `UserAccount`, bật `lockedByFailedLogin = true`, đồng bộ `Customer.blocked = true` hoặc `Staff.active = false`) + trả `403` yêu cầu xuống BQL ở lần sai thứ 5 đợt 2.
+   - `AccountManagementService.java` & `AccountManagementController.java`: khi BQL mở khóa tài khoản nhân viên (`unblockAccount`) hoặc cư dân (`patchCustomerStatus` với `blocked = false`), tự động tắt `lockedByFailedLogin = false` và reset `loginAttemptService.recordSuccess(username)`.
+   - `CorsConfig.java`, `ErrorResponse.java`, `GlobalExceptionHandler.java`, `RateLimitFilter.java`: expose header `Retry-After` qua CORS và đính kèm `retryAfterSeconds` trong JSON body lỗi `429`.
+2. **Frontend — Cảnh báo & đồng hồ đếm ngược trực tiếp**
+   - `Bonus-FE-main/src/shared/api.js`: đọc `retryAfterSeconds` từ JSON body hoặc header `Retry-After` gắn vào `ApiError`.
+   - `Bonus-FE-main/src/features/auth.jsx`: xử lý trực tiếp lỗi `401`/`403`/`429` trong `LoginForm` (không bị `useAction` nuốt lỗi `401`), hiển thị `Alert` cảnh báo số lần thử còn lại, đồng hồ đếm ngược `MM:SS` từng giây (lưu `sessionStorage` theo `username`, tự động khóa/mở nút Đăng nhập), và thông báo khóa tài khoản yêu cầu xuống BQL.
+
+### Kết quả kiểm tra
+
+- **Biên dịch & Unit test Backend:** `.\mvnw.cmd -o test -Dtest=LoginAttemptServiceTests,GlobalExceptionHandlerTests` → **`Tests run: 5, Failures: 0, Errors: 0`** (**`BUILD SUCCESS`**).
+- **Build Frontend:** `vite build` → **thành công**.
+
+
+---
+
+## 35. Hoàn thiện luồng Mở lại phiếu (`REOPENED`): xử lý độc lập như phiếu mới, tối đa 3 lần, lần 3 tự động chuyển cấp lên Quản lý
+
+- **Ngày:** 2026-12-04
+- **Mục tiêu:** Cho phép cư dân mở lại phiếu ở cả trạng thái `RESOLVED` và `CLOSED` tối đa 3 lần; khi mở lại thì reset trạng thái xử lý để xử lý từ đầu như phiếu mới (không đồng bộ theo nhóm phiếu gộp); tới lần mở lại thứ 3 thì tự động chuyển cấp lên Quản lý (`CS_MANAGER`).
+- **Phạm vi:** Chỉnh sửa **3 file** Backend (`FeedbackStatus.java`, `Feedback.java`, `FeedbackService.java`) và **5 file** Frontend (`Bonus-FE-main/src/entities/ticket.jsx`, `Bonus-FE-main/src/features/reopen-ticket.jsx`, `Bonus-FE-main/src/features/respond-ticket.jsx`, `Bonus-FE-main/src/pages/customer-ticket.jsx`, `Bonus-FE-main/src/pages/ticket-detail.jsx`).
+
+### Chi tiết thay đổi
+
+1. **Backend**
+   - `FeedbackStatus.java`: bổ sung chuyển trạng thái `CLOSED -> REOPENED` (khớp với FE `can_reopen`) và mở rộng các bước từ `REOPENED` tương tự phiếu mới (`ASSIGNED`, `IN_PROGRESS`, `WAITING_INFO`, `REJECTED`, `MERGED`).
+   - `Feedback.java`: trong `changeStatus(FeedbackStatus.REOPENED, at)`, tăng `reopenCount`, reset toàn bộ dữ liệu chu kỳ xử lý cũ (`resolvedAt`, `closedAt`, `approvedAt`, `approvedByManagerId`, `resolutionSummary`, `assignedStaffId`) và tính lại hạn SLA (`responseDueAt`, `resolveDueAt`) từ thời điểm mở lại.
+   - `FeedbackService.java`:
+     - `reopenFeedback(...)`: đóng phân công cũ đang active (`active = false`), chuyển sang `REOPENED`, và khi `reopenCount >= MAX_REOPEN` (lần thứ 3) thì tự động bật `escalated = true`, tăng `escalationLevel`, đồng thời tạo bản ghi `EscalationHistory` với `EscalationReason.REPEATED_REOPEN` (`automatic = true`) gửi lên `CS_MANAGER`.
+     - `findLinkedMergeGroupPeers(...)`: trả rỗng nếu `feedback.getReopenCount() > 0` để phiếu sau khi mở lại luôn được xử lý độc lập như phiếu mới, không đồng bộ sang các phiếu gộp trước đó.
+2. **Frontend**
+   - `ticket.jsx`: cập nhật `TicketSteps` đưa trạng thái `Reopened` về bước đầu (`Mở lại` → `Phân công` → `Đang xử lý` → `Giải quyết` → `Đã đóng`).
+   - `reopen-ticket.jsx`: hiển thị số lần đã mở lại (`X/3`), cảnh báo ở lần thứ 3 sẽ tự động chuyển lên Quản lý cấp trên và hiển thị thông báo kết quả tương ứng.
+   - `customer-ticket.jsx` & `ticket-detail.jsx`: gắn nhãn `Mở lại X/3`, banner trạng thái mở lại / tự động chuyển cấp lên Quản lý, và thông báo khi đã đạt giới hạn 3/3 lần.
+   - `respond-ticket.jsx`: ẩn thông báo đồng bộ nhóm phiếu gộp khi phiếu đã được mở lại (`reopenCount > 0`).
+
+### Kết quả kiểm tra
+
+- **Biên dịch Backend:** `.\mvnw.cmd -o test-compile` → **`BUILD SUCCESS`** (107 file nguồn chính, 16 file test).
+- **Build Frontend:** `vite build` → **thành công**.

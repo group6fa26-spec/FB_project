@@ -63,10 +63,11 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(TooManyRequestsException.class)
     public ResponseEntity<ErrorResponse> handleTooManyRequests(TooManyRequestsException ex) {
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS);
-        if (ex.getRetryAfterSeconds() > 0) {
-            builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()));
+        Long retryAfter = ex.getRetryAfterSeconds() > 0 ? ex.getRetryAfterSeconds() : null;
+        if (retryAfter != null) {
+            builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter));
         }
-        return builder.body(ErrorResponse.of(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage()));
+        return builder.body(ErrorResponse.of(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), retryAfter));
     }
 
     @ExceptionHandler(BusinessException.class)

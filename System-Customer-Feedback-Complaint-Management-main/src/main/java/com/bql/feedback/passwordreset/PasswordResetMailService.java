@@ -52,7 +52,7 @@ public class PasswordResetMailService {
             MimeMessageHelper helper = new MimeMessageHelper(message, false, StandardCharsets.UTF_8.name());
             helper.setFrom(fromAddress, fromName);
             helper.setTo(toEmail);
-            helper.setSubject("Mật khẩu tạm thời để đăng nhập");
+            helper.setSubject("Mật khẩu mới để đăng nhập");
             helper.setText(buildTemporaryPasswordHtml(fullName, username, temporaryPassword), true);
             mailSender.send(message);
             log.info("[PasswordReset] Sent temporary password email to {}", maskEmail(toEmail));
@@ -89,14 +89,14 @@ public class PasswordResetMailService {
         String safePass = escape(temporaryPassword);
         return """
                 <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#222">
-                  <h2 style="color:#1677ff">Cấp lại mật khẩu tạm thời</h2>
+                  <h2 style="color:#1677ff">Cấp lại mật khẩu đăng nhập</h2>
                   <p>Xin chào %s,</p>
                   <p>Chúng tôi nhận được yêu cầu cấp lại mật khẩu cho tài khoản <b>%s</b>.</p>
-                  <p>Mật khẩu tạm thời mới của bạn là:</p>
+                  <p>Mật khẩu mới của bạn là:</p>
                   <p style="text-align:center;margin:24px 0">
                     <span style="display:inline-block;background:#f5f7fa;border:1px solid #d9e1ec;padding:12px 24px;border-radius:6px;font-size:20px;font-weight:bold;letter-spacing:2px;color:#111">%s</span>
                   </p>
-                  <p>Vui lòng dùng mật khẩu này để đăng nhập và <b>đổi lại mật khẩu mới</b> ngay sau khi vào hệ thống.</p>
+                  <p>Bạn có thể dùng mật khẩu này để đăng nhập và sử dụng hệ thống ngay. Nếu muốn, bạn có thể đổi sang mật khẩu khác trong phần tài khoản bất kỳ lúc nào.</p>
                   <p style="font-size:12px;color:#888">Nếu bạn không yêu cầu cấp lại mật khẩu, hãy liên hệ Ban quản lý ngay để được hỗ trợ.</p>
                 </div>
                 """.formatted(name, safeUser, safePass);

@@ -21,7 +21,7 @@ public class PasswordResetController {
     public ResponseEntity<Map<String, String>> forgotPassword(@RequestBody ForgotPasswordRequestDto request) {
         passwordResetService.requestReset(request == null ? null : request.email());
         return ResponseEntity.ok(Map.of("message",
-                "Nếu email đã đăng ký, chúng tôi đã gửi mật khẩu tạm thời qua email. Vui lòng kiểm tra hộp thư (cả mục Spam) và đổi lại mật khẩu sau khi đăng nhập."));
+                "Nếu email đã đăng ký, chúng tôi đã gửi mật khẩu mới qua email. Vui lòng kiểm tra hộp thư (cả mục Spam) để đăng nhập."));
     }
 
     // Đặt lại mật khẩu mới bằng token xác thực

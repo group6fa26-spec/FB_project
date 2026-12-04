@@ -1,5 +1,5 @@
 // Chức năng xem và cập nhật hồ sơ cá nhân của cư dân
-import { Alert, Button, Card, Descriptions, Form, Input, Progress, Table, Tag } from 'antd';
+import { Alert, Button, Card, Descriptions, Form, Input, Table, Tag } from 'antd';
 import { MailOutlined, PhoneOutlined, UserOutlined } from '@ant-design/icons';
 import { fmt, isEmail, isPhone } from '@shared/lib.js';
 import { EmptyState, useAction } from '@shared/ui.jsx';
@@ -18,8 +18,7 @@ export function CustomerInfoCard({ profile: c }) {
         { key: 'v', label: 'Xác minh cư dân', children: <Tag color={c.verifiedResident ? 'green' : 'orange'}>{c.verifiedResident ? 'Đã xác minh' : 'Chưa xác minh'}</Tag> },
         { key: 'st', label: 'Trạng thái', children: c.blocked ? <Tag color="red">Đang bị khóa gửi phản ánh</Tag> : c.active ? <Tag color="green">Hoạt động</Tag> : <Tag>Vô hiệu hóa</Tag> },
         { key: 'sp', label: 'Vi phạm spam', children: `${c.spamStrikes ?? 0} lần` },
-        { key: 'tr', label: 'Điểm tin cậy', children: <Progress percent={c.ratingTrustScore ?? 100} size="small" style={{ maxWidth: 160 }} /> },
-        { key: 'cr', label: 'Ngày tạo hồ sơ', span: 2, children: fmt(c.createdAt) },
+        { key: 'cr', label: 'Ngày tạo hồ sơ', children: fmt(c.createdAt) },
       ]} />
 
       {Array.isArray(c.rentalContracts) && c.rentalContracts.length > 0 && (

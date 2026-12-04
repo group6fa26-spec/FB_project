@@ -207,10 +207,13 @@ class AuthServiceResidentRegistrationTests {
         approved.setAccountStatus(AccountStatus.APPROVED);
         when(accountRepository.findByUsername("an@gmail.com")).thenReturn(Optional.of(approved));
 
-        assertThrows(UnauthorizedException.class,
+        UnauthorizedException first = assertThrows(UnauthorizedException.class,
                 () -> authService.login(new LoginRequestDto("an@gmail.com", "wrong1")));
-        assertThrows(UnauthorizedException.class,
+        assertTrue(first.getMessage().contains("Còn 1 lần thử"));
+
+        TooManyRequestsException secondLocksImmediately = assertThrows(TooManyRequestsException.class,
                 () -> authService.login(new LoginRequestDto("an@gmail.com", "wrong2")));
+        assertTrue(secondLocksImmediately.getRetryAfterSeconds() > 0);
 
         TooManyRequestsException locked = assertThrows(TooManyRequestsException.class,
                 () -> authService.login(new LoginRequestDto("an@gmail.com", "123456")));

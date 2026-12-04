@@ -48,7 +48,8 @@ cd Bonus-FE-main
 npm install
 npm run dev
 
-File .env cần có VITE_API_URL=http://localhost:8080. Sửa .env xong phải chạy lại npm run dev. Nếu cài lỗi, xóa node_modules rồi cài lại:
+
+
 Remove-Item -Recurse -Force node_modules
 npm install
 
